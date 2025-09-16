@@ -44,7 +44,7 @@ class BatchInputWidget(QWidget):
         # 设置表格基本属性
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.table.setMinimumHeight(150)  # 减少最小高度
+        self.table.setMinimumHeight(120)  # 减少最小高度
         self.table.setShowGrid(True)
         self.table.setWordWrap(True)
         self.table.setVisible(True)  # 确保表格可见
@@ -78,7 +78,9 @@ class BatchInputWidget(QWidget):
 
         # 设置表头属性
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(
+            QHeaderView.ResizeMode.ResizeToContents
+        )  # 根据内容自动调整列宽
         header.setDefaultSectionSize(150)
         header.setMinimumSectionSize(100)
         header.setVisible(True)
@@ -96,16 +98,16 @@ class BatchInputWidget(QWidget):
                 item = QTableWidgetItem(description)
                 # 设置描述行不可选择和不可编辑
                 item.setFlags(item.flags() & ~QtGui.ItemFlag.ItemIsEditable & ~QtGui.ItemFlag.ItemIsSelectable & ~QtGui.ItemFlag.ItemIsEnabled)
-                item.setBackground(
-                    header.palette().color(header.backgroundRole())
-                )  # 使用表头背景色
+                # item.setBackground(
+                #     header.palette().color(header.backgroundRole())
+                # )  # 使用表头背景色
                 item.setForeground(
                     header.palette().color(header.foregroundRole())
                 )  # 使用表头前景色
                 self.table.setItem(0, col, item)
 
-            # 设置第一行的高度
-            self.table.setRowHeight(0, 40)
+            # 设置第一行的高度，增加高度以适应长文本
+            self.table.setRowHeight(0, 60)
 
             # 设置描述行的垂直表头为空
             self.table.setVerticalHeaderItem(0, QTableWidgetItem(""))
@@ -266,8 +268,8 @@ class BatchInputWidget(QWidget):
                 )  # 使用表头前景色
                 self.table.setItem(0, col, item)
 
-            # 设置第一行的高度
-            self.table.setRowHeight(0, 40)
+            # 设置第一行的高度，增加高度以适应长文本
+            self.table.setRowHeight(0, 60)
 
             # 设置描述行的垂直表头为空
             self.table.setVerticalHeaderItem(0, QTableWidgetItem(""))
