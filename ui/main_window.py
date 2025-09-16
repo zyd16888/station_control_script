@@ -1,6 +1,8 @@
 import sys
+import os
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QApplication, QLabel
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon
 from qfluentwidgets import (
     FluentWindow,
     ComboBox,
@@ -32,6 +34,12 @@ class MainWindow(FluentWindow):
         """初始化窗口设置"""
         self.setWindowTitle("SQL模板填充工具")
         self.resize(1200, 800)
+        
+        # 设置窗口图标
+        icon_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools.ico")
+        if os.path.exists(icon_path):
+            self.setWindowIcon(QIcon(icon_path))
+        
         setTheme(Theme.AUTO)
 
     def init_ui(self):
