@@ -39,12 +39,12 @@ class MainWindow(FluentWindow):
         # SQL模板填充工具选项卡
         central_widget = QWidget()
         central_widget.setObjectName("mainInterface")
-        self.addSubInterface(central_widget, "main", "SQL模板填充工具")
+        self.addSubInterface(central_widget, FluentIcon.HOME, "SQL模板填充工具")
 
         # 数据库配置选项卡
         database_widget = DatabaseConfigWidget()
         database_widget.setObjectName("databaseInterface")
-        self.addSubInterface(database_widget, "database", "数据库配置")
+        self.addSubInterface(database_widget, FluentIcon.SETTING, "数据库配置")
 
         # 连接数据库执行SQL的信号
         database_widget.connection_changed.connect(self.on_database_connection_changed)
