@@ -1,0 +1,253 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Tag name for release'
+        required: true
+        default: 'v1.0.0'
+
+jobs:
+  build-all-platforms:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Windows
+          - name: "Windows x64"
+            os: windows-2022
+            architecture: x64
+            platform: windows
+            pyinstaller_args: >
+              --windowed
+              --icon "tools.ico"
+              --version-file "version_info.rc"
+            package_format: zip
+            artifact_name: "SQL-Template-Tool-Windows-x64"
+
+          # Linux
+          - name: "Linux x86_64"
+            os: ubuntu-20.04
+            architecture: x86_64
+            platform: linux
+            pyinstaller_args: >
+              --windowed
+            package_format: tar.gz
+            artifact_name: "SQL-Template-Tool-Linux-x86_64"
+
+          # macOS Apple Silicon
+          - name: "macOS Apple Silicon"
+            os: macos-14
+            architecture: arm64
+            platform: macos
+            pyinstaller_args: >
+              --windowed
+            package_format: dmg
+            artifact_name: "SQL-Template-Tool-macOS-arm64"
+
+          # macOS Intel
+          - name: "macOS Intel"
+            os: macos-13
+            architecture: x86_64
+            platform: macos
+            pyinstaller_args: >
+              --windowed
+            package_format: dmg
+            artifact_name: "SQL-Template-Tool-macOS-x86_64"
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Install system dependencies (Linux)
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgl1-mesa-glx \
+            libglib2.0-0 \
+            libxkbcommon-x11-0 \
+            libxcb-icccm4 \
+            libxcb-image0 \
+            libxcb-keysyms1 \
+            libxcb-randr0 \
+            libxcb-render-util0 \
+            libxcb-xinerama0 \
+            libxcb-xfixes0 \
+            libfontconfig1 \
+            libdbus-1-3
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Get version from tag or input
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ github.event.inputs.tag_name }}"
+            VERSION=${VERSION#v}  # Remove 'v' prefix if present
+          elif [[ "$GITHUB_REF" =~ refs/tags/v(.+) ]]; then
+            VERSION="${BASH_REMATCH[1]}"
+          else
+            SHORT_SHA=$(echo $GITHUB_SHA | cut -c1-7)
+            VERSION="1.0.0-dev-$SHORT_SHA"
+          fi
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+          echo "Version: $VERSION"
+
+      - name: Create version info (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $versionInfo = @"
+          # UTF-8
+          VSVersionInfo(
+            ffi=FixedFileInfo(
+              filevers=(1, 0, 0, 0),
+              prodvers=(1, 0, 0, 0),
+              mask=0x3f,
+              flags=0x0,
+              OS=0x40004,
+              fileType=0x1,
+              subtype=0x0,
+              date=(0, 0)
+            ),
+            kids=[
+              StringFileInfo([
+                StringTable(
+                  u'040904B0',
+                  [StringStruct(u'CompanyName', u'SQL Template Tool'),
+                  StringStruct(u'FileDescription', u'SQL模板填充工具'),
+                  StringStruct(u'FileVersion', u'$env:VERSION'),
+                  StringStruct(u'InternalName', u'sql-template-tool'),
+                  StringStruct(u'LegalCopyright', u'Copyright (C) 2025'),
+                  StringStruct(u'OriginalFilename', u'SQL模板填充工具.exe'),
+                  StringStruct(u'ProductName', u'SQL模板填充工具'),
+                  StringStruct(u'ProductVersion', u'$env:VERSION')])
+              ]),
+              VarFileInfo([VarStruct(u'Translation', [1033, 1200])])
+            ]
+          )
+          "@
+          $versionInfo | Out-File -FilePath "version_info.rc" -Encoding UTF8
+
+      - name: Build with PyInstaller
+        shell: bash
+        run: |
+          if [ "${{ matrix.platform }}" = "windows" ]; then
+            APP_NAME="SQL模板填充工具"
+          elif [ "${{ matrix.platform }}" = "macos" ]; then
+            APP_NAME="SQL Template Tool"
+          else
+            APP_NAME="sql-template-tool"
+          fi
+
+          pyinstaller --clean --noconfirm \
+            --name "$APP_NAME" \
+            ${{ matrix.pyinstaller_args }} \
+            --add-data "templates:templates" \
+            --add-data "tools.ico:." \
+            --distpath "dist" \
+            --workpath "build" \
+            main.py
+
+      - name: Create packages
+        shell: bash
+        run: |
+          if [ "${{ matrix.platform }}" = "windows" ]; then
+            APP_NAME="SQL模板填充工具"
+            PACKAGE_NAME="${{ matrix.artifact_name }}-$VERSION.zip"
+            cd dist && 7z a "../$PACKAGE_NAME" "$APP_NAME/" && cd ..
+
+          elif [ "${{ matrix.platform }}" = "linux" ]; then
+            APP_NAME="sql-template-tool"
+            PACKAGE_NAME="${{ matrix.artifact_name }}-$VERSION.tar.gz"
+            tar -czf "$PACKAGE_NAME" -C dist "$APP_NAME"
+
+          elif [ "${{ matrix.platform }}" = "macos" ]; then
+            APP_NAME="SQL Template Tool"
+
+            # Create proper macOS app structure
+            APP_BUNDLE="dist/$APP_NAME.app"
+            mkdir -p "$APP_BUNDLE/Contents/Resources"
+
+            if [ -f "tools.ico" ]; then
+              cp tools.ico "$APP_BUNDLE/Contents/Resources/"
+            fi
+
+            # Create Info.plist
+            cat > "$APP_BUNDLE/Contents/Info.plist" << EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleDisplayName</key>
+              <string>SQL Template Tool</string>
+              <key>CFBundleExecutable</key>
+              <string>SQL Template Tool</string>
+              <key>CFBundleIconFile</key>
+              <string>tools.ico</string>
+              <key>CFBundleIdentifier</key>
+              <string>com.sqltemplatetool.app</string>
+              <key>CFBundleName</key>
+              <string>SQL Template Tool</string>
+              <key>CFBundlePackageType</key>
+              <string>APPL</string>
+              <key>CFBundleShortVersionString</key>
+              <string>$VERSION</string>
+              <key>CFBundleVersion</key>
+              <string>$VERSION</string>
+              <key>LSMinimumSystemVersion</key>
+              <string>10.15</string>
+              <key>NSHighResolutionCapable</key>
+              <true/>
+          </dict>
+          </plist>
+          EOF
+
+            # Create DMG
+            DMG_NAME="${{ matrix.artifact_name }}-$VERSION.dmg"
+            mkdir -p dmg_temp
+            cp -R "$APP_BUNDLE" dmg_temp/
+            ln -s /Applications dmg_temp/Applications
+            hdiutil create -volname "SQL Template Tool" \
+              -srcfolder dmg_temp \
+              -ov -format UDZO \
+              "$DMG_NAME"
+
+            # Also create ZIP
+            ZIP_NAME="${{ matrix.artifact_name }}-$VERSION.zip"
+            cd dist && zip -r "../$ZIP_NAME" "$APP_NAME.app" && cd ..
+          fi
+
+      - name: Upload to Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: |
+            ${{ matrix.artifact_name }}-${{ env.VERSION }}.*
+          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
+          name: Release ${{ github.event.inputs.tag_name || github.ref_name }}
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v3
+        with:
+          name: ${{ matrix.artifact_name }}-${{ env.VERSION }}
+          path: ${{ matrix.artifact_name }}-${{ env.VERSION }}.*
+          retention-days: 30

@@ -1,0 +1,178 @@
+name: Build macOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-macos:
+    strategy:
+      matrix:
+        include:
+          - os: macos-14
+            architecture: arm64
+            runner-arch: ARM64
+          - os: macos-13
+            architecture: x86_64
+            runner-arch: Intel
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Cache pip packages
+        uses: actions/cache@v3
+        with:
+          path: ~/Library/Caches/pip
+          key: ${{ runner.os }}-${{ matrix.architecture }}-pip-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.architecture }}-pip-
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Get version from git tag
+        run: |
+          if [[ "$GITHUB_REF" =~ refs/tags/v(.+) ]]; then
+            VERSION="${BASH_REMATCH[1]}"
+          else
+            SHORT_SHA=$(echo $GITHUB_SHA | cut -c1-7)
+            VERSION="1.0.0-dev-$SHORT_SHA"
+          fi
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+          echo "Version: $VERSION"
+
+      - name: Build with PyInstaller
+        run: |
+          # Build the application
+          pyinstaller --clean --noconfirm \
+            --name "SQL Template Tool" \
+            --windowed \
+            --add-data "templates:templates" \
+            --add-data "tools.ico:." \
+            --distpath "dist" \
+            --workpath "build" \
+            main.py
+
+      - name: Create App Bundle
+        run: |
+          APP_NAME="SQL Template Tool"
+          DIST_DIR="dist/$APP_NAME.app"
+
+          if [ -d "$DIST_DIR" ]; then
+            # Create proper macOS app structure
+            mkdir -p "$DIST_DIR/Contents/Resources"
+
+            # Copy icon to Resources if it exists
+            if [ -f "tools.ico" ]; then
+              cp tools.ico "$DIST_DIR/Contents/Resources/"
+            fi
+
+            # Create or update Info.plist
+            cat > "$DIST_DIR/Contents/Info.plist" << EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleDevelopmentRegion</key>
+              <string>en</string>
+              <key>CFBundleDisplayName</key>
+              <string>SQL Template Tool</string>
+              <key>CFBundleExecutable</key>
+              <string>SQL Template Tool</string>
+              <key>CFBundleIconFile</key>
+              <string>tools.ico</string>
+              <key>CFBundleIdentifier</key>
+              <string>com.sqltemplatetool.app</string>
+              <key>CFBundleInfoDictionaryVersion</key>
+              <string>6.0</string>
+              <key>CFBundleName</key>
+              <string>SQL Template Tool</string>
+              <key>CFBundlePackageType</key>
+              <string>APPL</string>
+              <key>CFBundleShortVersionString</key>
+              <string>$VERSION</string>
+              <key>CFBundleVersion</key>
+              <string>$VERSION</string>
+              <key>LSMinimumSystemVersion</key>
+              <string>10.15</string>
+              <key>NSHighResolutionCapable</key>
+              <true/>
+              <key>NSPrincipalClass</key>
+              <string>NSApplication</string>
+          </dict>
+          </plist>
+          EOF
+
+            echo "App bundle created successfully"
+            ls -la "$DIST_DIR"
+          else
+            echo "Error: App bundle not found"
+            ls -la dist/
+            exit 1
+          fi
+
+      - name: Create DMG (macOS installer)
+        run: |
+          APP_NAME="SQL Template Tool"
+          DMG_NAME="SQL-Template-Tool-macOS-${{ matrix.architecture }}-$VERSION.dmg"
+
+          # Create a temporary directory for DMG contents
+          mkdir -p dmg_temp
+          cp -R "dist/$APP_NAME.app" dmg_temp/
+
+          # Create symbolic link to Applications folder
+          ln -s /Applications dmg_temp/Applications
+
+          # Create DMG
+          hdiutil create -volname "SQL Template Tool" \
+            -srcfolder dmg_temp \
+            -ov -format UDZO \
+            "$DMG_NAME"
+
+          echo "Created DMG: $DMG_NAME"
+
+      - name: Create ZIP package (alternative)
+        run: |
+          APP_NAME="SQL Template Tool"
+          ZIP_NAME="SQL-Template-Tool-macOS-${{ matrix.architecture }}-$VERSION.zip"
+
+          # Create ZIP of the app bundle
+          cd dist
+          zip -r "../$ZIP_NAME" "$APP_NAME.app"
+          cd ..
+
+          echo "Created ZIP: $ZIP_NAME"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v3
+        with:
+          name: SQL-Template-Tool-macOS-${{ matrix.architecture }}-${{ env.VERSION }}
+          path: |
+            SQL-Template-Tool-macOS-${{ matrix.architecture }}-${{ env.VERSION }}.dmg
+            SQL-Template-Tool-macOS-${{ matrix.architecture }}-${{ env.VERSION }}.zip
+          retention-days: 30
+
+      - name: Upload to Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v1
+        with:
+          files: |
+            SQL-Template-Tool-macOS-${{ matrix.architecture }}-${{ env.VERSION }}.dmg
+            SQL-Template-Tool-macOS-${{ matrix.architecture }}-${{ env.VERSION }}.zip
+          tag_name: ${{ github.ref_name }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
