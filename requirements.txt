@@ -1,2 +1,3 @@
 PySide6-Fluent-Widgets[full]
 PySide6
+pymysql

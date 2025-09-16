@@ -1,11 +1,22 @@
 import sys
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QApplication, QLabel
 from PySide6.QtCore import Qt
-from qfluentwidgets import (FluentWindow, ComboBox, TextEdit, PushButton,
-                           setTheme, Theme, InfoBar, InfoBarPosition, TitleLabel,
-                           CardWidget)
+from qfluentwidgets import (
+    FluentWindow,
+    ComboBox,
+    TextEdit,
+    PushButton,
+    setTheme,
+    Theme,
+    InfoBar,
+    InfoBarPosition,
+    TitleLabel,
+    CardWidget,
+    FluentIcon,
+)
 from core.sql_generator import SQLGenerator
 from ui.batch_input_widget import BatchInputWidget
+from ui.database_config_widget import DatabaseConfigWidget
 
 
 class MainWindow(FluentWindow):
@@ -25,9 +36,18 @@ class MainWindow(FluentWindow):
 
     def init_ui(self):
         """初始化用户界面"""
+        # SQL模板填充工具选项卡
         central_widget = QWidget()
         central_widget.setObjectName("mainInterface")
         self.addSubInterface(central_widget, "main", "SQL模板填充工具")
+
+        # 数据库配置选项卡
+        database_widget = DatabaseConfigWidget()
+        database_widget.setObjectName("databaseInterface")
+        self.addSubInterface(database_widget, "database", "数据库配置")
+
+        # 连接数据库执行SQL的信号
+        database_widget.connection_changed.connect(self.on_database_connection_changed)
 
         main_layout = QVBoxLayout()
         main_layout.setContentsMargins(20, 10, 20, 20)
@@ -81,6 +101,11 @@ class MainWindow(FluentWindow):
         self.copy_btn.clicked.connect(self.copy_sql)
         sql_header_layout.addWidget(self.copy_btn)
 
+        self.execute_btn = PushButton("执行SQL")
+        self.execute_btn.clicked.connect(self.execute_current_sql)
+        self.execute_btn.setEnabled(False)
+        sql_header_layout.addWidget(self.execute_btn)
+
         preview_layout.addLayout(sql_header_layout)
 
         self.sql_preview = TextEdit()
@@ -96,6 +121,9 @@ class MainWindow(FluentWindow):
         main_layout.addWidget(preview_card, 1)  # 拉伸因子为1
 
         central_widget.setLayout(main_layout)
+
+        # 保存数据库配置组件的引用
+        self.database_widget = database_widget
 
         # 在所有UI组件创建完成后加载模板
         self.load_templates()
@@ -197,3 +225,39 @@ class MainWindow(FluentWindow):
                 orient=InfoBarPosition.TOP,
                 parent=self
             )
+
+    def on_database_connection_changed(self, connected):
+        """数据库连接状态改变时的处理"""
+        self.execute_btn.setEnabled(connected)
+
+    def execute_current_sql(self):
+        """执行当前SQL"""
+        if not self.database_widget.connection:
+            InfoBar.warning(
+                title="提示",
+                content="请先连接数据库",
+                orient=InfoBarPosition.TOP,
+                parent=self,
+            )
+            return
+
+        sql_text = self.sql_preview.toPlainText()
+        if (
+            not sql_text
+            or sql_text.startswith("请选择模板")
+            or sql_text.startswith("请填写")
+        ):
+            InfoBar.warning(
+                title="提示",
+                content="没有可执行的SQL内容",
+                orient=InfoBarPosition.TOP,
+                parent=self,
+            )
+            return
+
+        # 如果是模板示例，去掉注释前缀
+        if sql_text.startswith("-- 模板示例：\n"):
+            sql_text = sql_text.replace("-- 模板示例：\n", "")
+
+        # 调用数据库组件的执行方法
+        self.database_widget.execute_sql(sql_text)
