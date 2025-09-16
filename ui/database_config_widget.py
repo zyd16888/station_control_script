@@ -70,6 +70,7 @@ class DatabaseConfigWidget(QWidget):
         dbname_layout.addWidget(QLabel("数据库名:"))
         self.dbname_input = LineEdit()
         self.dbname_input.setPlaceholderText("数据库名称")
+        self.dbname_input.setText("hssysys")
         dbname_layout.addWidget(self.dbname_input)
         form_layout.addLayout(dbname_layout)
 
