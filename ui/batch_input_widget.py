@@ -26,11 +26,15 @@ class BatchInputWidget(QWidget):
         self.delete_row_btn = PushButton("删除选中行")
         self.delete_row_btn.clicked.connect(self.delete_selected_rows)
 
+        self.copy_row_btn = PushButton("复制选中行")
+        self.copy_row_btn.clicked.connect(self.copy_selected_row)
+
         self.clear_all_btn = PushButton("清空所有数据")
         self.clear_all_btn.clicked.connect(self.clear_all_data)
 
         button_layout.addWidget(self.add_row_btn)
         button_layout.addWidget(self.delete_row_btn)
+        button_layout.addWidget(self.copy_row_btn)
         button_layout.addWidget(self.clear_all_btn)
         button_layout.addStretch()
 
@@ -44,6 +48,10 @@ class BatchInputWidget(QWidget):
         self.table.setShowGrid(True)
         self.table.setWordWrap(True)
         self.table.setVisible(True)  # 确保表格可见
+
+        # 启用编辑功能
+        self.table.setEditTriggers(QTableWidget.EditTrigger.DoubleClicked | QTableWidget.EditTrigger.EditKeyPressed)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
 
         layout.addLayout(button_layout)
         layout.addWidget(self.table)
@@ -86,7 +94,8 @@ class BatchInputWidget(QWidget):
             for col, param in enumerate(parameters):
                 description = parameter_descriptions.get(param, "")
                 item = QTableWidgetItem(description)
-                item.setFlags(item.flags() & ~QtGui.ItemFlag.ItemIsEditable)  # 设置为只读
+                # 设置描述行不可选择和不可编辑
+                item.setFlags(item.flags() & ~QtGui.ItemFlag.ItemIsEditable & ~QtGui.ItemFlag.ItemIsSelectable & ~QtGui.ItemFlag.ItemIsEnabled)
                 item.setBackground(
                     header.palette().color(header.backgroundRole())
                 )  # 使用表头背景色
@@ -97,6 +106,9 @@ class BatchInputWidget(QWidget):
 
             # 设置第一行的高度
             self.table.setRowHeight(0, 40)
+
+            # 设置描述行的垂直表头为空
+            self.table.setVerticalHeaderItem(0, QTableWidgetItem(""))
 
     def add_row(self, data=None):
         """添加新行"""
@@ -116,7 +128,8 @@ class BatchInputWidget(QWidget):
         self.table.insertRow(insert_row)
 
         # 设置行号
-        self.table.setVerticalHeaderItem(insert_row, QTableWidgetItem(str(insert_row)))
+        row_number = insert_row if not self.parameter_descriptions else insert_row - 1
+        self.table.setVerticalHeaderItem(insert_row, QTableWidgetItem(str(row_number + 1)))
 
         for col in range(len(self.parameters)):
             item = QTableWidgetItem("")
@@ -142,7 +155,11 @@ class BatchInputWidget(QWidget):
         """删除选中的行"""
         selected_rows = set()
         for item in self.table.selectedItems():
-            selected_rows.add(item.row())
+            row = item.row()
+            # 如果有描述行，跳过第0行（描述行）
+            if self.parameter_descriptions and row == 0:
+                continue
+            selected_rows.add(row)
 
         if not selected_rows:
             InfoBar.warning(
@@ -156,7 +173,75 @@ class BatchInputWidget(QWidget):
         for row in sorted(selected_rows, reverse=True):
             self.table.removeRow(row)
 
+        # 重新编号所有行
+        self.renumber_rows()
+
         self.data_changed.emit()
+
+    def copy_selected_row(self):
+        """复制选中的行"""
+        selected_items = self.table.selectedItems()
+        if not selected_items:
+            InfoBar.warning(
+                title="提示",
+                content="请先选择要复制的行",
+                orient=InfoBarPosition.TOP,
+                parent=self
+            )
+            return
+
+        # 获取选中的行（排除描述行）
+        selected_rows = set()
+        for item in selected_items:
+            row = item.row()
+            if self.parameter_descriptions and row == 0:
+                continue
+            selected_rows.add(row)
+
+        if not selected_rows:
+            InfoBar.warning(
+                title="提示",
+                content="请选择有效的数据行进行复制",
+                orient=InfoBarPosition.TOP,
+                parent=self
+            )
+            return
+
+        # 复制每一行
+        for row in sorted(selected_rows):
+            row_data = []
+            for col in range(len(self.parameters)):
+                item = self.table.item(row, col)
+                value = item.text() if item else ""
+                row_data.append(value)
+
+            # 在选中行后面插入新行
+            insert_row = row + 1
+            self.table.insertRow(insert_row)
+
+            # 设置行号
+            row_number = insert_row if not self.parameter_descriptions else insert_row - 1
+            self.table.setVerticalHeaderItem(insert_row, QTableWidgetItem(str(row_number + 1)))
+
+            # 复制数据
+            for col, value in enumerate(row_data):
+                new_item = QTableWidgetItem(value)
+                param_name = self.parameters[col]
+                placeholder = f"请输入{param_name.replace('_', ' ')}"
+                new_item.setToolTip(placeholder)
+                self.table.setItem(insert_row, col, new_item)
+
+        # 重新编号所有行
+        self.renumber_rows()
+
+        self.data_changed.emit()
+
+    def renumber_rows(self):
+        """重新编号所有数据行"""
+        start_row = 1 if self.parameter_descriptions else 0
+        for row in range(start_row, self.table.rowCount()):
+            row_number = row - start_row + 1
+            self.table.setVerticalHeaderItem(row, QTableWidgetItem(str(row_number)))
 
     def clear_all_data(self):
         """清空所有数据但保留表头"""
@@ -172,7 +257,7 @@ class BatchInputWidget(QWidget):
             for col, param in enumerate(self.parameters):
                 description = self.parameter_descriptions.get(param, "")
                 item = QTableWidgetItem(description)
-                item.setFlags(item.flags() & ~QtGui.ItemFlag.ItemIsEditable)  # 设置为只读
+                item.setFlags(item.flags() & ~QtGui.ItemFlag.ItemIsEditable & ~QtGui.ItemFlag.ItemIsSelectable & ~QtGui.ItemFlag.ItemIsEnabled)  # 设置为只读且不可选择
                 item.setBackground(
                     header.palette().color(header.backgroundRole())
                 )  # 使用表头背景色
@@ -183,6 +268,11 @@ class BatchInputWidget(QWidget):
 
             # 设置第一行的高度
             self.table.setRowHeight(0, 40)
+
+            # 设置描述行的垂直表头为空
+            self.table.setVerticalHeaderItem(0, QTableWidgetItem(""))
+
+        self.data_changed.emit()
 
     def get_all_data(self):
         """获取所有行的数据"""
@@ -202,5 +292,5 @@ class BatchInputWidget(QWidget):
         self.data_changed.emit()
 
     def get_row_count(self):
-        """获取行数"""
-        return self.table.rowCount()
+        """获取行数（不包括描述行）"""
+        return max(0, self.table.rowCount() - (1 if self.parameter_descriptions else 0))
